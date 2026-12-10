@@ -41,6 +41,15 @@ async function subjectList(userId, domainId) {
       practicalStatus: p.practical_status,
     });
   }
+  // Self-healing: a student created outside the seed script (admin-created,
+  // bulk-uploaded) starts with every subject's progress row defaulted to
+  // 'locked' and nothing ever flips the first one to 'unlocked'. If nothing
+  // in this domain has ever been unlocked/attempted/completed, unlock the
+  // first subject now so the student isn't stuck with an all-locked dashboard.
+  if (out.length > 0 && out.every(s => s.status === 'locked')) {
+    await db.prepare(`UPDATE progress SET status='unlocked' WHERE user_id=? AND subject_id=?`).run(userId, out[0].id);
+    out[0].status = 'unlocked';
+  }
   return out;
 }
 
