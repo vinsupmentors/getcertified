@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import api from '../lib/api';
 import FaceMonitor from '../components/FaceMonitor';
+import { IconArrowLeft, IconArrowRight, IconFlag } from '../components/Icon';
 
 // How long a previously-connected secondary device can go quiet (missed
 // snapshot check-ins) before it counts as a monitoring violation. Generous,
@@ -340,9 +341,9 @@ export default function Test() {
           </div>
 
           <div className="flex items-center justify-between">
-            <button onClick={() => current > 1 && goTo(current - 1)} className="bg-gray-100 text-gray-700 font-semibold text-sm px-5.5 py-2.5 rounded-lg">← Previous</button>
-            <button onClick={toggleMark} className="bg-gray-100 text-amber-700 font-semibold text-sm px-5.5 py-2.5 rounded-lg">⚑ {states[current] === 'marked' ? 'Unmark' : 'Mark for Review'}</button>
-            <button onClick={() => current < data.totalQuestions && goTo(current + 1)} className="bg-indigo-600 text-white font-semibold text-sm px-6.5 py-2.5 rounded-lg">Save &amp; Next →</button>
+            <button onClick={() => current > 1 && goTo(current - 1)} className="flex items-center gap-1.5 bg-gray-100 text-gray-700 font-semibold text-sm px-5.5 py-2.5 rounded-lg"><IconArrowLeft className="w-4 h-4" /> Previous</button>
+            <button onClick={toggleMark} className="flex items-center gap-1.5 bg-gray-100 text-amber-700 font-semibold text-sm px-5.5 py-2.5 rounded-lg"><IconFlag className="w-4 h-4" /> {states[current] === 'marked' ? 'Unmark' : 'Mark for Review'}</button>
+            <button onClick={() => current < data.totalQuestions && goTo(current + 1)} className="flex items-center gap-1.5 bg-indigo-600 text-white font-semibold text-sm px-6.5 py-2.5 rounded-lg">Save &amp; Next <IconArrowRight className="w-4 h-4" /></button>
           </div>
         </div>
 

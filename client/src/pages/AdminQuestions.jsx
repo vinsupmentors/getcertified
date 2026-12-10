@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import api, { getToken } from '../lib/api';
 import AdminNav from '../components/AdminNav';
+import { IconDownload, IconChart } from '../components/Icon';
 
 const DIFFICULTY_STYLES = {
   easy: 'bg-green-100 text-green-700',
@@ -161,7 +162,7 @@ export default function AdminQuestions() {
             <p className="text-gray-500 text-[13.5px]">Upload one Excel file per subject. Students are assigned a published set at random.</p>
           </div>
           <div className="flex gap-2.5">
-            <button onClick={downloadTemplate} className="flex items-center gap-1.5 border border-gray-300 text-gray-700 font-semibold text-[13px] px-4 py-2.5 rounded-lg">⬇ Download Template</button>
+            <button onClick={downloadTemplate} className="flex items-center gap-1.5 border border-gray-300 text-gray-700 font-semibold text-[13px] px-4 py-2.5 rounded-lg"><IconDownload className="w-4 h-4" /> Download Template</button>
           </div>
         </div>
 
@@ -217,7 +218,7 @@ export default function AdminQuestions() {
               onDrop={e => { e.preventDefault(); setDragOver(false); doUpload(e.dataTransfer.files?.[0]); }}
               onClick={() => fileRef.current?.click()}
               className={`bg-white border-[1.5px] border-dashed rounded-2xl p-6.5 flex items-center gap-5 cursor-pointer ${dragOver ? 'border-indigo-500 bg-indigo-50' : 'border-indigo-200'}`}>
-              <div className="w-13 h-13 rounded-xl bg-indigo-50 flex items-center justify-center text-2xl flex-shrink-0">📊</div>
+              <div className="w-13 h-13 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><IconChart className="w-6 h-6 text-indigo-600" /></div>
               <div className="flex-1">
                 <div className="font-bold text-gray-900 text-sm mb-0.5">Drag &amp; drop an .xlsx file, or click to browse</div>
                 <div className="text-gray-400 text-xs">

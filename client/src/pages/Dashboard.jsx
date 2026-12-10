@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api, { setToken } from '../lib/api';
+import { IconCheck, IconParty, IconLock } from '../components/Icon';
 
 const STATUS_STYLES = {
   locked: { badge: 'bg-gray-100 text-gray-500', label: 'LOCKED' },
@@ -48,9 +49,9 @@ export default function Dashboard() {
         {me.courseCompleted && (
           <div className="flex items-center justify-between bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-2xl px-6 py-4 mb-7">
             <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-green-600 flex items-center justify-center text-white">✓</div>
+              <div className="w-10 h-10 rounded-xl bg-green-600 flex items-center justify-center text-white"><IconCheck className="w-5 h-5" /></div>
               <div>
-                <div className="font-bold text-green-800 text-sm">{me.domain.name} track — all modules cleared 🎉</div>
+                <div className="font-bold text-green-800 text-sm flex items-center gap-1.5">{me.domain.name} track — all modules cleared <IconParty className="w-4 h-4 text-green-700" /></div>
                 <div className="text-green-700 text-xs">Your certificate of completion is ready to download.</div>
               </div>
             </div>
@@ -85,7 +86,7 @@ export default function Dashboard() {
                 ) : <div className="h-1.5 bg-gray-100 rounded-full mb-5" />}
 
                 {s.status === 'locked' && (
-                  <div className="flex items-center justify-center gap-1.5 bg-gray-100 text-gray-400 font-semibold text-sm py-2 rounded-lg">🔒 Locked</div>
+                  <div className="flex items-center justify-center gap-1.5 bg-gray-100 text-gray-400 font-semibold text-sm py-2 rounded-lg"><IconLock className="w-3.5 h-3.5" /> Locked</div>
                 )}
                 {s.status === 'unlocked' && (
                   <Link to={`/test/${s.id}`} className="block text-center bg-indigo-600 text-white font-semibold text-sm py-2 rounded-lg">Start Assessment</Link>

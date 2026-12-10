@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../lib/api';
+import { IconCheck } from '../components/Icon';
 
 const DURATION = 90 * 60;
 const DEFAULT_HTML = `<div class="pricing">\n  <div class="card">Basic</div>\n  <div class="card featured">Pro</div>\n  <div class="card">Team</div>\n</div>`;
@@ -82,8 +83,8 @@ export default function Practical() {
           <p className="text-[13px] text-gray-400 leading-relaxed mb-4.5">Recreate a three-tier pricing layout using HTML and CSS (flexbox or grid). JS is optional.</p>
           <div className="text-[11px] text-gray-400 tracking-wide mb-2.5">REQUIREMENTS</div>
           <ul className="flex flex-col gap-2 text-[12.5px]">
-            <li className="flex gap-2"><span className="text-green-400">✓</span> Three cards in a responsive row</li>
-            <li className="flex gap-2"><span className="text-green-400">✓</span> Middle card visually highlighted</li>
+            <li className="flex gap-2"><IconCheck className="w-3.5 h-3.5 text-green-400 flex-shrink-0 mt-0.5" /> Three cards in a responsive row</li>
+            <li className="flex gap-2"><IconCheck className="w-3.5 h-3.5 text-green-400 flex-shrink-0 mt-0.5" /> Middle card visually highlighted</li>
             <li className="flex gap-2"><span className="text-amber-400">○</span> Stacks to a single column on small screens</li>
           </ul>
         </div>

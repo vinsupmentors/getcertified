@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../lib/api';
+import { IconArrowLeft, IconPrinter } from '../components/Icon';
 
 export default function Certificate() {
   const [me, setMe] = useState(null);
@@ -16,7 +17,7 @@ export default function Certificate() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-10 text-center">
         <p className="text-gray-600">Your certificate unlocks once every subject's assessment and practical task is complete.</p>
-        <Link to="/dashboard" className="text-indigo-600 font-semibold">← Back to Dashboard</Link>
+        <Link to="/dashboard" className="flex items-center gap-1.5 text-indigo-600 font-semibold"><IconArrowLeft className="w-4 h-4" /> Back to Dashboard</Link>
       </div>
     );
   }
@@ -26,7 +27,7 @@ export default function Certificate() {
   return (
     <div className="min-h-screen w-full flex flex-col items-center p-11 bg-[#EEF0F6] print:bg-white print:p-0">
       <div className="w-full max-w-[980px] flex justify-end mb-4 print:hidden">
-        <button onClick={() => window.print()} className="bg-gray-900 text-white font-semibold text-sm px-5 py-2.5 rounded-lg">🖨 Print Certificate</button>
+        <button onClick={() => window.print()} className="flex items-center gap-1.5 bg-gray-900 text-white font-semibold text-sm px-5 py-2.5 rounded-lg"><IconPrinter className="w-4 h-4" /> Print Certificate</button>
       </div>
 
       <div className="w-full max-w-[980px] bg-white rounded p-2.5 shadow-2xl print:shadow-none">

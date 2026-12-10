@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as faceapi from 'face-api.js';
 import * as cocoSsd from '@tensorflow-models/coco-ssd';
 import '@tensorflow/tfjs';
+import { IconWarning, IconPhoneOff, IconMic } from './Icon';
 
 // Model weights are self-hosted under client/public/models (served at
 // /models by both the dev server and the production build) rather than
@@ -187,7 +188,7 @@ export default function FaceMonitor({ onViolation, active }) {
         )}
         {status === 'active' && alert && (
           <span className="inline-flex items-center gap-1.5 bg-red-100 text-red-700 text-[11px] font-bold px-2.5 py-1 rounded-full animate-pulse">
-            <span className="w-1.5 h-1.5 rounded-full bg-red-600" /> ⚠ WARNING
+            <span className="w-1.5 h-1.5 rounded-full bg-red-600" /> <IconWarning className="w-3 h-3" /> WARNING
           </span>
         )}
         {status === 'loading' && (
@@ -205,13 +206,13 @@ export default function FaceMonitor({ onViolation, active }) {
           {faceCount} FACE{faceCount === 1 ? '' : 'S'} DETECTED
         </span>
         {phoneDetected && (
-          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10.5px] font-bold px-1.5 py-0.5 rounded animate-pulse">
-            📵 PHONE DETECTED
+          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10.5px] font-bold px-1.5 py-0.5 rounded animate-pulse flex items-center gap-1">
+            <IconPhoneOff className="w-3 h-3" /> PHONE DETECTED
           </span>
         )}
         {voiceDetected && (
-          <span className="absolute top-2 left-2 bg-red-600 text-white text-[10.5px] font-bold px-1.5 py-0.5 rounded animate-pulse">
-            🎙 VOICE DETECTED
+          <span className="absolute top-2 left-2 bg-red-600 text-white text-[10.5px] font-bold px-1.5 py-0.5 rounded animate-pulse flex items-center gap-1">
+            <IconMic className="w-3 h-3" /> VOICE DETECTED
           </span>
         )}
       </div>
@@ -228,11 +229,11 @@ export default function FaceMonitor({ onViolation, active }) {
         <span className={faceCount === 1 ? 'text-gray-500' : 'text-red-600 font-bold'}>
           Face: {faceCount === 1 ? 'OK' : faceCount === 0 ? 'missing' : 'multiple'}
         </span>
-        <span className={phoneDetected ? 'text-red-600 font-bold' : 'text-gray-500'}>
-          Phone: {phoneDetected ? 'detected ⚠' : 'none'}
+        <span className={`flex items-center gap-1 ${phoneDetected ? 'text-red-600 font-bold' : 'text-gray-500'}`}>
+          Phone: {phoneDetected ? <>detected <IconWarning className="w-2.5 h-2.5" /></> : 'none'}
         </span>
-        <span className={voiceDetected ? 'text-red-600 font-bold' : 'text-gray-500'}>
-          Audio: {voiceDetected ? 'noise ⚠' : 'quiet'}
+        <span className={`flex items-center gap-1 ${voiceDetected ? 'text-red-600 font-bold' : 'text-gray-500'}`}>
+          Audio: {voiceDetected ? <>noise <IconWarning className="w-2.5 h-2.5" /></> : 'quiet'}
         </span>
       </div>
     </div>

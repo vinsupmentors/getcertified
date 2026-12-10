@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api, { setToken } from '../lib/api';
+import { IconCamera, IconNotes, IconLaptop, IconLock } from '../components/Icon';
 
 export default function Login() {
   const [rollNumber, setRollNumber] = useState('');
@@ -40,9 +41,9 @@ export default function Login() {
           <h1 className="text-white text-4xl font-extrabold leading-tight mb-4 tracking-tight">AI‑Proctored Technical Assessments</h1>
           <p className="text-indigo-100 text-base leading-relaxed max-w-md mb-8">Face‑tracked, fullscreen‑enforced exams with a live coding practical and an audit trail your admins can trust.</p>
           <ul className="flex flex-col gap-3.5 text-sm text-white">
-            <li className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center">📷</span>Live webcam &amp; AI face‑presence monitoring</li>
-            <li className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center">📝</span>Randomized MCQ sets, auto‑graded server‑side</li>
-            <li className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center">💻</span>Live coding practicals with instant preview</li>
+            <li className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center"><IconCamera className="w-4 h-4 text-white" /></span>Live webcam &amp; AI face‑presence monitoring</li>
+            <li className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center"><IconNotes className="w-4 h-4 text-white" /></span>Randomized MCQ sets, auto‑graded server‑side</li>
+            <li className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center"><IconLaptop className="w-4 h-4 text-white" /></span>Live coding practicals with instant preview</li>
           </ul>
         </div>
         <p className="relative z-10 text-white/60 text-xs">© 2025 Devishree Paramanatham</p>
@@ -65,7 +66,7 @@ export default function Login() {
             className="w-full px-3.5 py-3 border border-gray-300 rounded-lg text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
 
           <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2.5 mb-5">
-            <span>📷</span>
+            <IconCamera className="w-4 h-4 text-indigo-700 flex-shrink-0" />
             <span className="text-xs text-indigo-800">Camera access will be required to begin your assessment.</span>
           </div>
 
@@ -79,7 +80,7 @@ export default function Login() {
           </div>
 
           <Link to="/admin/login" className="flex items-center justify-center gap-2 w-full border border-gray-300 text-gray-700 text-center py-3 rounded-lg font-semibold text-sm">
-            🔒 Admin Dashboard
+            <IconLock className="w-4 h-4" /> Admin Dashboard
           </Link>
         </form>
       </div>

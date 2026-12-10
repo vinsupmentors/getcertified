@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import api, { getToken } from '../lib/api';
 import AdminNav from '../components/AdminNav';
+import { IconDownload, IconUsers } from '../components/Icon';
 
 const BLANK_FORM = { rollNumber: '', name: '', password: '', domainId: '', batch: '', email: '' };
 
@@ -82,7 +83,7 @@ export default function AdminStudents() {
           <div className="flex gap-2.5">
             <button onClick={() => { setShowSingleForm(v => !v); setFormErr(''); }}
               className="flex items-center gap-1.5 bg-gray-900 text-white font-semibold text-[13px] px-4 py-2.5 rounded-lg">+ Add Single Student</button>
-            <button onClick={downloadTemplate} className="flex items-center gap-1.5 border border-gray-300 text-gray-700 font-semibold text-[13px] px-4 py-2.5 rounded-lg">⬇ Download Template</button>
+            <button onClick={downloadTemplate} className="flex items-center gap-1.5 border border-gray-300 text-gray-700 font-semibold text-[13px] px-4 py-2.5 rounded-lg"><IconDownload className="w-4 h-4" /> Download Template</button>
           </div>
         </div>
 
@@ -121,7 +122,7 @@ export default function AdminStudents() {
           onDrop={e => { e.preventDefault(); setDragOver(false); doUpload(e.dataTransfer.files?.[0]); }}
           onClick={() => fileRef.current?.click()}
           className={`bg-white border-[1.5px] border-dashed rounded-2xl p-6.5 flex items-center gap-5 cursor-pointer mb-6.5 ${dragOver ? 'border-indigo-500 bg-indigo-50' : 'border-indigo-200'}`}>
-          <div className="w-13 h-13 rounded-xl bg-indigo-50 flex items-center justify-center text-2xl flex-shrink-0">👥</div>
+          <div className="w-13 h-13 rounded-xl bg-indigo-50 flex items-center justify-center flex-shrink-0"><IconUsers className="w-6 h-6 text-indigo-600" /></div>
           <div className="flex-1">
             <div className="font-bold text-gray-900 text-sm mb-0.5">Drag &amp; drop an .xlsx file, or click to browse</div>
             <div className="text-gray-400 text-xs">Columns: Roll Number · Name · Password · Domain Slug · Batch · Email. Existing roll numbers are updated, not duplicated.</div>
