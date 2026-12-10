@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 
 const now = () => new Date().toISOString();
 
+function runSeed() {
+
 function upsertDomain(slug, name, order_index) {
   db.prepare(`INSERT INTO domains (slug, name, order_index) VALUES (?,?,?)
     ON CONFLICT(slug) DO UPDATE SET name=excluded.name, order_index=excluded.order_index`)
@@ -219,7 +221,15 @@ function upsertAdmin(username, plainPassword, role) {
 upsertAdmin('admin', 'admin123', 'super_admin');
 upsertAdmin('editor', 'editor123', 'questions_editor');
 
-console.log('Seed complete.');
-console.log('Student login       -> roll: 101 / password: student123');
-console.log('Admin login (full)  -> username: admin / password: admin123');
-console.log('Admin login (editor)-> username: editor / password: editor123 (question bank only)');
+  console.log('Seed complete.');
+  console.log('Student login       -> roll: 101 / password: student123');
+  console.log('Admin login (full)  -> username: admin / password: admin123');
+  console.log('Admin login (editor)-> username: editor / password: editor123 (question bank only)');
+}
+
+module.exports = runSeed;
+
+// Still runnable directly: `node src/seed.js` / `npm run seed`
+if (require.main === module) {
+  runSeed();
+}

@@ -2,10 +2,24 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 
+const db = require('./db');
+const runSeed = require('./seed');
 const authRoutes = require('./routes/auth');
 const studentRoutes = require('./routes/student');
 const adminRoutes = require('./routes/admin');
 const pairingRoutes = require('./routes/pairing');
+
+// On a host with no persistent disk (e.g. Render's free plan), the database
+// is wiped on every redeploy/restart. Rather than require shell access to
+// re-seed it by hand each time, auto-seed on boot whenever the database has
+// no admin accounts yet — which is true both for a brand-new database and
+// for one that just got wiped. Harmless on a persistent disk too: once
+// seeded, this check finds admins already exist and does nothing.
+const hasAdmins = db.prepare('SELECT 1 FROM admins LIMIT 1').get();
+if (!hasAdmins) {
+  console.log('No admin accounts found — running seed...');
+  runSeed();
+}
 
 const app = express();
 app.use(cors());
