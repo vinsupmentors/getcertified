@@ -7,17 +7,23 @@ services:
     buildCommand: npm install
     startCommand: npm start
     autoDeploy: true
-    # NOTE: free plan has no persistent disk. DATA_DIR is left unset, so the
-    # database and uploads live inside the app folder as normal — but they
-    # are wiped on every redeploy and may be wiped when the free instance
-    # spins back up after going idle. Fine for a free demo; add a paid disk
-    # (see DATA_DIR below) later if real student data needs to survive.
+    # NOTE: free plan has no persistent disk. The database now lives on
+    # Turso (see TURSO_DATABASE_URL/TURSO_AUTH_TOKEN below) so it survives
+    # redeploys and idle spin-downs for free. Uploaded files (screen
+    # recordings, proctoring snapshots) still live on the app's own ephemeral
+    # filesystem, since those aren't something a SQL database can hold — they
+    # ARE still wiped on every redeploy/restart. Add a paid disk (DATA_DIR)
+    # later if those need to survive too.
     envVars:
       - key: PORT
         value: 4000
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_URL
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
         sync: false
       - key: SMTP_HOST
         sync: false

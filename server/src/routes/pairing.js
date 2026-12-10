@@ -25,17 +25,17 @@ const snapshotUpload = multer({
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB per snapshot is generous for a compressed JPEG
 });
 
-function loadPairing(req, res, next) {
-  const pairing = db.prepare('SELECT * FROM device_pairings WHERE token=?').get(req.params.token);
+async function loadPairing(req, res, next) {
+  const pairing = await db.prepare('SELECT * FROM device_pairings WHERE token=?').get(req.params.token);
   if (!pairing) return res.status(404).json({ error: 'Invalid or expired pairing link.' });
   req.pairing = pairing;
   next();
 }
 
-router.get('/:token', loadPairing, (req, res) => {
-  const attempt = db.prepare('SELECT * FROM attempts WHERE id=?').get(req.pairing.attempt_id);
+router.get('/:token', loadPairing, async (req, res) => {
+  const attempt = await db.prepare('SELECT * FROM attempts WHERE id=?').get(req.pairing.attempt_id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found.' });
-  const subject = db.prepare('SELECT name FROM subjects WHERE id=?').get(attempt.subject_id);
+  const subject = await db.prepare('SELECT name FROM subjects WHERE id=?').get(attempt.subject_id);
   res.json({
     subjectName: subject?.name || 'Assessment',
     active: attempt.status === 'in_progress',
@@ -43,14 +43,14 @@ router.get('/:token', loadPairing, (req, res) => {
   });
 });
 
-router.post('/:token/snapshot', loadPairing, snapshotUpload.single('photo'), (req, res) => {
-  const attempt = db.prepare('SELECT * FROM attempts WHERE id=?').get(req.pairing.attempt_id);
+router.post('/:token/snapshot', loadPairing, snapshotUpload.single('photo'), async (req, res) => {
+  const attempt = await db.prepare('SELECT * FROM attempts WHERE id=?').get(req.pairing.attempt_id);
   if (!attempt || attempt.status !== 'in_progress') {
     if (req.file) fs.unlink(req.file.path, () => {});
     return res.status(410).json({ error: 'This exam session has ended.' });
   }
   if (!req.file) return res.status(400).json({ error: 'No photo received.' });
-  db.prepare(`UPDATE device_pairings SET status='connected', snapshot_count=snapshot_count+1, last_snapshot_at=? WHERE id=?`)
+  await db.prepare(`UPDATE device_pairings SET status='connected', snapshot_count=snapshot_count+1, last_snapshot_at=? WHERE id=?`)
     .run(new Date().toISOString(), req.pairing.id);
   res.json({ ok: true });
 });

@@ -21,31 +21,33 @@ const recordingUpload = multer({
   limits: { fileSize: 150 * 1024 * 1024 }, // 150MB cap per recording
 });
 
-function getUser(req) {
+async function getUser(req) {
   return db.prepare('SELECT * FROM users WHERE id=?').get(req.auth.id);
 }
 
-function subjectList(userId, domainId) {
-  const subjects = db.prepare('SELECT * FROM subjects WHERE domain_id=? ORDER BY order_index').all(domainId);
-  return subjects.map(s => {
-    let p = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(userId, s.id);
+async function subjectList(userId, domainId) {
+  const subjects = await db.prepare('SELECT * FROM subjects WHERE domain_id=? ORDER BY order_index').all(domainId);
+  const out = [];
+  for (const s of subjects) {
+    let p = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(userId, s.id);
     if (!p) {
-      db.prepare(`INSERT INTO progress (user_id, subject_id, status, practical_status) VALUES (?,?,?,?)`)
+      await db.prepare(`INSERT INTO progress (user_id, subject_id, status, practical_status) VALUES (?,?,?,?)`)
         .run(userId, s.id, 'locked', 'locked');
-      p = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(userId, s.id);
+      p = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(userId, s.id);
     }
-    return {
+    out.push({
       id: s.id, slug: s.slug, name: s.name,
       status: p.status, score: p.score, percentage: p.percentage,
       practicalStatus: p.practical_status,
-    };
-  });
+    });
+  }
+  return out;
 }
 
-router.get('/me', (req, res) => {
-  const user = getUser(req);
-  const domain = db.prepare('SELECT * FROM domains WHERE id=?').get(user.domain_id);
-  const subjects = subjectList(user.id, domain.id);
+router.get('/me', async (req, res) => {
+  const user = await getUser(req);
+  const domain = await db.prepare('SELECT * FROM domains WHERE id=?').get(user.domain_id);
+  const subjects = await subjectList(user.id, domain.id);
   const courseCompleted = subjects.length > 0 && subjects.every(s => s.status === 'passed' && s.practicalStatus === 'completed');
   res.json({
     user: { id: user.id, name: user.name, rollNumber: user.roll_number },
@@ -55,18 +57,18 @@ router.get('/me', (req, res) => {
   });
 });
 
-router.post('/test/start', (req, res) => {
-  const user = getUser(req);
+router.post('/test/start', async (req, res) => {
+  const user = await getUser(req);
   const { subjectId } = req.body || {};
-  const subject = db.prepare('SELECT * FROM subjects WHERE id=? AND domain_id=?').get(subjectId, user.domain_id);
+  const subject = await db.prepare('SELECT * FROM subjects WHERE id=? AND domain_id=?').get(subjectId, user.domain_id);
   if (!subject) return res.status(404).json({ error: 'Subject not found' });
 
-  const progress = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, subject.id);
+  const progress = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, subject.id);
   if (!progress || !['unlocked', 'failed'].includes(progress.status)) {
     return res.status(403).json({ error: 'This subject is not available to start right now.' });
   }
 
-  let attempt = db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1`)
+  let attempt = await db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1`)
     .get(user.id, subject.id);
 
   // Set rotation: a fresh retake (failed status, no in-progress attempt to resume)
@@ -76,7 +78,7 @@ router.post('/test/start', (req, res) => {
   let setId = progress.assigned_set_id;
 
   if (!setId || isFreshRetake) {
-    const published = db.prepare(`SELECT id FROM question_sets WHERE subject_id=? AND status='published'`).all(subject.id);
+    const published = await db.prepare(`SELECT id FROM question_sets WHERE subject_id=? AND status='published'`).all(subject.id);
     if (published.length === 0) return res.status(409).json({ error: 'No question sets have been published for this subject yet.' });
 
     const history = JSON.parse(progress.assigned_set_history || '[]');
@@ -86,21 +88,21 @@ router.post('/test/start', (req, res) => {
     const pick = pool[Math.floor(Math.random() * pool.length)];
 
     if (isFreshRetake && setId && setId !== pick.id) {
-      db.prepare('UPDATE progress SET assigned_set_history=? WHERE id=?')
+      await db.prepare('UPDATE progress SET assigned_set_history=? WHERE id=?')
         .run(JSON.stringify([...history, setId]), progress.id);
     }
     setId = pick.id;
-    db.prepare('UPDATE progress SET assigned_set_id=? WHERE id=?').run(setId, progress.id);
+    await db.prepare('UPDATE progress SET assigned_set_id=? WHERE id=?').run(setId, progress.id);
   }
 
   const DURATION = 60 * 60;
   if (!attempt) {
-    const info = db.prepare(`INSERT INTO attempts (user_id, subject_id, set_id, started_at, remaining_seconds, answers, status)
+    const info = await db.prepare(`INSERT INTO attempts (user_id, subject_id, set_id, started_at, remaining_seconds, answers, status)
       VALUES (?,?,?,?,?,?,?)`).run(user.id, subject.id, setId, new Date().toISOString(), DURATION, '{}', 'in_progress');
-    attempt = db.prepare('SELECT * FROM attempts WHERE id=?').get(info.lastInsertRowid);
+    attempt = await db.prepare('SELECT * FROM attempts WHERE id=?').get(info.lastInsertRowid);
   }
 
-  const questions = db.prepare('SELECT id, idx, question, option_a, option_b, option_c, option_d FROM questions WHERE set_id=? ORDER BY idx')
+  const questions = await db.prepare('SELECT id, idx, question, option_a, option_b, option_c, option_d FROM questions WHERE set_id=? ORDER BY idx')
     .all(setId);
 
   res.json({
@@ -117,23 +119,23 @@ router.post('/test/start', (req, res) => {
   });
 });
 
-router.post('/test/save', (req, res) => {
-  const user = getUser(req);
+router.post('/test/save', async (req, res) => {
+  const user = await getUser(req);
   const { subjectId, answers, remainingSeconds } = req.body || {};
-  const attempt = db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1`)
+  const attempt = await db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1`)
     .get(user.id, subjectId);
   if (!attempt) return res.status(404).json({ error: 'No active attempt to save' });
-  db.prepare('UPDATE attempts SET answers=?, remaining_seconds=? WHERE id=?')
+  await db.prepare('UPDATE attempts SET answers=?, remaining_seconds=? WHERE id=?')
     .run(JSON.stringify(answers || {}), remainingSeconds ?? attempt.remaining_seconds, attempt.id);
   res.json({ ok: true });
 });
 
-function gradeAndSubmit(user, subjectId, answers) {
-  const attempt = db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1`)
+async function gradeAndSubmit(user, subjectId, answers) {
+  const attempt = await db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='in_progress' ORDER BY id DESC LIMIT 1`)
     .get(user.id, subjectId);
   if (!attempt) return { error: 'No active attempt to submit', code: 404 };
 
-  const questions = db.prepare('SELECT * FROM questions WHERE set_id=? ORDER BY idx').all(attempt.set_id);
+  const questions = await db.prepare('SELECT * FROM questions WHERE set_id=? ORDER BY idx').all(attempt.set_id);
   const finalAnswers = answers || JSON.parse(attempt.answers);
   let correctCount = 0;
   const evaluation = questions.map(q => {
@@ -155,16 +157,16 @@ function gradeAndSubmit(user, subjectId, answers) {
   const isPass = percentage >= 75;
   const status = isPass ? 'passed' : 'failed';
 
-  db.prepare(`UPDATE attempts SET answers=?, submitted_at=?, score=?, percentage=?, status='submitted' WHERE id=?`)
+  await db.prepare(`UPDATE attempts SET answers=?, submitted_at=?, score=?, percentage=?, status='submitted' WHERE id=?`)
     .run(JSON.stringify(finalAnswers), new Date().toISOString(), correctCount, percentage, attempt.id);
-  db.prepare(`UPDATE device_pairings SET status='ended' WHERE attempt_id=?`).run(attempt.id);
+  await db.prepare(`UPDATE device_pairings SET status='ended' WHERE attempt_id=?`).run(attempt.id);
 
-  const progress = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, subjectId);
-  db.prepare(`UPDATE progress SET status=?, score=?, percentage=?, practical_status=CASE WHEN ?=1 AND practical_status='locked' THEN 'unlocked' ELSE practical_status END WHERE id=?`)
+  const progress = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, subjectId);
+  await db.prepare(`UPDATE progress SET status=?, score=?, percentage=?, practical_status=CASE WHEN ?=1 AND practical_status='locked' THEN 'unlocked' ELSE practical_status END WHERE id=?`)
     .run(status, correctCount, percentage, isPass ? 1 : 0, progress.id);
 
   if (isPass) {
-    const subject = db.prepare('SELECT * FROM subjects WHERE id=?').get(subjectId);
+    const subject = await db.prepare('SELECT * FROM subjects WHERE id=?').get(subjectId);
     sendPassEmail(user, subject.name, percentage).catch(() => {});
   }
 
@@ -174,64 +176,64 @@ function gradeAndSubmit(user, subjectId, answers) {
   };
 }
 
-router.post('/test/submit', (req, res) => {
-  const user = getUser(req);
+router.post('/test/submit', async (req, res) => {
+  const user = await getUser(req);
   const { subjectId, answers } = req.body || {};
-  const result = gradeAndSubmit(user, subjectId, answers);
+  const result = await gradeAndSubmit(user, subjectId, answers);
   if (result.error) return res.status(result.code).json({ error: result.error });
   res.json(result);
 });
 
 // Screen-recording upload for a finished attempt (optional — the client only
 // calls this when it actually captured one). multipart/form-data, field "file".
-router.post('/attempts/:attemptId/recording', recordingUpload.single('file'), (req, res) => {
-  const user = getUser(req);
-  const attempt = db.prepare('SELECT * FROM attempts WHERE id=? AND user_id=?').get(req.params.attemptId, user.id);
+router.post('/attempts/:attemptId/recording', recordingUpload.single('file'), async (req, res) => {
+  const user = await getUser(req);
+  const attempt = await db.prepare('SELECT * FROM attempts WHERE id=? AND user_id=?').get(req.params.attemptId, user.id);
   if (!attempt) {
     if (req.file) fs.unlink(req.file.path, () => {});
     return res.status(404).json({ error: 'Attempt not found' });
   }
   if (!req.file) return res.status(400).json({ error: 'No recording file received' });
-  db.prepare('UPDATE attempts SET recording_path=? WHERE id=?').run(req.file.filename, attempt.id);
+  await db.prepare('UPDATE attempts SET recording_path=? WHERE id=?').run(req.file.filename, attempt.id);
   res.json({ ok: true });
 });
 
 // Secondary-device pairing: the student's own screen requests a pairing
 // token+QR for the current attempt; their phone scans it and uploads
 // periodic snapshots to the public /api/pairing routes using that token.
-router.post('/attempts/:attemptId/pairing', (req, res) => {
-  const user = getUser(req);
-  const attempt = db.prepare('SELECT * FROM attempts WHERE id=? AND user_id=?').get(req.params.attemptId, user.id);
+router.post('/attempts/:attemptId/pairing', async (req, res) => {
+  const user = await getUser(req);
+  const attempt = await db.prepare('SELECT * FROM attempts WHERE id=? AND user_id=?').get(req.params.attemptId, user.id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found' });
 
-  let pairing = db.prepare(`SELECT * FROM device_pairings WHERE attempt_id=? ORDER BY id DESC LIMIT 1`).get(attempt.id);
+  let pairing = await db.prepare(`SELECT * FROM device_pairings WHERE attempt_id=? ORDER BY id DESC LIMIT 1`).get(attempt.id);
   if (!pairing || pairing.status === 'ended') {
     const token = crypto.randomBytes(16).toString('hex');
-    const info = db.prepare('INSERT INTO device_pairings (attempt_id, token, created_at) VALUES (?,?,?)')
+    const info = await db.prepare('INSERT INTO device_pairings (attempt_id, token, created_at) VALUES (?,?,?)')
       .run(attempt.id, token, new Date().toISOString());
-    pairing = db.prepare('SELECT * FROM device_pairings WHERE id=?').get(info.lastInsertRowid);
+    pairing = await db.prepare('SELECT * FROM device_pairings WHERE id=?').get(info.lastInsertRowid);
   }
 
   const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
   res.json({ token: pairing.token, pairUrl: `${clientUrl}/pair/${pairing.token}`, status: pairing.status });
 });
 
-router.get('/attempts/:attemptId/pairing-status', (req, res) => {
-  const user = getUser(req);
-  const attempt = db.prepare('SELECT * FROM attempts WHERE id=? AND user_id=?').get(req.params.attemptId, user.id);
+router.get('/attempts/:attemptId/pairing-status', async (req, res) => {
+  const user = await getUser(req);
+  const attempt = await db.prepare('SELECT * FROM attempts WHERE id=? AND user_id=?').get(req.params.attemptId, user.id);
   if (!attempt) return res.status(404).json({ error: 'Attempt not found' });
-  const pairing = db.prepare(`SELECT * FROM device_pairings WHERE attempt_id=? ORDER BY id DESC LIMIT 1`).get(attempt.id);
+  const pairing = await db.prepare(`SELECT * FROM device_pairings WHERE attempt_id=? ORDER BY id DESC LIMIT 1`).get(attempt.id);
   if (!pairing) return res.json({ status: 'none', snapshotCount: 0, lastSnapshotAt: null });
   res.json({ status: pairing.status, snapshotCount: pairing.snapshot_count, lastSnapshotAt: pairing.last_snapshot_at });
 });
 
-router.get('/result/:subjectId', (req, res) => {
-  const user = getUser(req);
+router.get('/result/:subjectId', async (req, res) => {
+  const user = await getUser(req);
   const subjectId = Number(req.params.subjectId);
-  const attempt = db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='submitted' ORDER BY id DESC LIMIT 1`)
+  const attempt = await db.prepare(`SELECT * FROM attempts WHERE user_id=? AND subject_id=? AND status='submitted' ORDER BY id DESC LIMIT 1`)
     .get(user.id, subjectId);
   if (!attempt) return res.status(404).json({ error: 'No submitted result for this subject yet.' });
-  const questions = db.prepare('SELECT * FROM questions WHERE set_id=? ORDER BY idx').all(attempt.set_id);
+  const questions = await db.prepare('SELECT * FROM questions WHERE set_id=? ORDER BY idx').all(attempt.set_id);
   const finalAnswers = JSON.parse(attempt.answers);
   const evaluation = questions.map(q => {
     const given = finalAnswers[q.idx] || null;
@@ -249,38 +251,38 @@ router.get('/result/:subjectId', (req, res) => {
   });
 });
 
-router.post('/practical/complete', (req, res) => {
-  const user = getUser(req);
+router.post('/practical/complete', async (req, res) => {
+  const user = await getUser(req);
   const { subjectId } = req.body || {};
-  const subject = db.prepare('SELECT * FROM subjects WHERE id=?').get(subjectId);
-  const progress = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, subjectId);
+  const subject = await db.prepare('SELECT * FROM subjects WHERE id=?').get(subjectId);
+  const progress = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, subjectId);
   if (!progress || progress.practical_status !== 'unlocked') {
     return res.status(403).json({ error: 'Practical task is not unlocked for this subject.' });
   }
-  db.prepare(`UPDATE progress SET practical_status='completed' WHERE id=?`).run(progress.id);
+  await db.prepare(`UPDATE progress SET practical_status='completed' WHERE id=?`).run(progress.id);
 
-  const next = db.prepare('SELECT * FROM subjects WHERE domain_id=? AND order_index=?').get(subject.domain_id, subject.order_index + 1);
+  const next = await db.prepare('SELECT * FROM subjects WHERE domain_id=? AND order_index=?').get(subject.domain_id, subject.order_index + 1);
   if (next) {
-    const nextProgress = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, next.id);
+    const nextProgress = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(user.id, next.id);
     if (nextProgress && nextProgress.status === 'locked') {
-      db.prepare(`UPDATE progress SET status='unlocked' WHERE id=?`).run(nextProgress.id);
+      await db.prepare(`UPDATE progress SET status='unlocked' WHERE id=?`).run(nextProgress.id);
     }
   } else {
     // This was the last subject in the track — check if the whole course is now done.
-    const subjects = subjectList(user.id, subject.domain_id);
+    const subjects = await subjectList(user.id, subject.domain_id);
     const courseCompleted = subjects.length > 0 && subjects.every(s => s.status === 'passed' && s.practicalStatus === 'completed');
     if (courseCompleted) {
-      const domain = db.prepare('SELECT * FROM domains WHERE id=?').get(subject.domain_id);
+      const domain = await db.prepare('SELECT * FROM domains WHERE id=?').get(subject.domain_id);
       sendCertificateEmail(user, domain.name).catch(() => {});
     }
   }
   res.json({ ok: true, nextSubjectId: next ? next.id : null });
 });
 
-router.post('/violations', (req, res) => {
-  const user = getUser(req);
+router.post('/violations', async (req, res) => {
+  const user = await getUser(req);
   const { subjectId, eventType, description } = req.body || {};
-  db.prepare('INSERT INTO violations (user_id, subject_id, event_type, description, severity, created_at) VALUES (?,?,?,?,?,?)')
+  await db.prepare('INSERT INTO violations (user_id, subject_id, event_type, description, severity, created_at) VALUES (?,?,?,?,?,?)')
     .run(user.id, subjectId || null, eventType, description || null, severityFor(eventType), new Date().toISOString());
   res.json({ ok: true });
 });

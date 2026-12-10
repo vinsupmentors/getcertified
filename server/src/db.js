@@ -1,14 +1,74 @@
-// Uses Node's built-in sqlite module instead of better-sqlite3 — same
-// prepare/run/get/all API, but no native addon to compile, so `npm install`
-// never needs node-gyp or Visual Studio build tools on Windows.
-const { DatabaseSync } = require('node:sqlite');
+// Uses @libsql/client, which speaks the same SQL/SQLite dialect whether it's
+// talking to a local file or to a remote Turso database over HTTP. When
+// TURSO_DATABASE_URL is set (e.g. on Render, where there's no persistent
+// disk on the free plan) all reads/writes go to that remote database, which
+// keeps data across redeploys and restarts. Locally, with no Turso env vars
+// set, it just opens a local SQLite file — same schema, same queries, no
+// account needed for day-to-day development.
+const { createClient } = require('@libsql/client');
 const { DB_PATH } = require('./paths');
 
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL');
-db.exec('PRAGMA foreign_keys = ON');
+const isRemote = !!process.env.TURSO_DATABASE_URL;
+const client = isRemote
+  ? createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN })
+  : createClient({ url: `file:${DB_PATH}` });
 
-db.exec(`
+if (!isRemote) {
+  // WAL mode only makes sense for a local file; a remote Turso connection
+  // manages its own storage and doesn't understand this pragma the same way.
+  client.execute('PRAGMA journal_mode = WAL').catch(() => {});
+}
+// Needed on every connection for ON DELETE CASCADE foreign keys to actually
+// cascade (SQLite ships this off by default).
+client.execute('PRAGMA foreign_keys = ON').catch(() => {});
+
+// Turns a single `.get()`/`.all()`/`.run()` call's argument list into the
+// shape @libsql/client expects: a positional array for `.get(a, b)`-style
+// calls (the vast majority of the call sites in this codebase), or a named
+// object straight through for `.get({ batch })`-style calls (used wherever a
+// query has an optional/named parameter, e.g. `@batch` in admin.js).
+function normalizeArgs(args) {
+  if (args.length === 0) return undefined;
+  if (args.length === 1 && args[0] !== null && typeof args[0] === 'object' && !Array.isArray(args[0])) {
+    return args[0];
+  }
+  return args;
+}
+
+// A thin shim over the async libsql client that keeps the call-site API
+// (`db.prepare(sql).get(...)` / `.all(...)` / `.run(...)`) identical to the
+// synchronous better-sqlite3/node:sqlite API this project used before — the
+// one difference being that these three now return Promises, so call sites
+// need an `await`. Rows already come back as plain-object-like values keyed
+// by column name (verified: `Object.keys(row)` and `JSON.stringify(row)`
+// only see the named columns, not numeric indices), so no row-shape
+// conversion is needed.
+function prepare(sql) {
+  return {
+    async get(...args) {
+      const rs = await client.execute({ sql, args: normalizeArgs(args) });
+      return rs.rows[0];
+    },
+    async all(...args) {
+      const rs = await client.execute({ sql, args: normalizeArgs(args) });
+      return rs.rows;
+    },
+    async run(...args) {
+      const rs = await client.execute({ sql, args: normalizeArgs(args) });
+      return {
+        lastInsertRowid: rs.lastInsertRowid === undefined ? undefined : Number(rs.lastInsertRowid),
+        changes: rs.rowsAffected,
+      };
+    },
+  };
+}
+
+async function exec(sql) {
+  await client.executeMultiple(sql);
+}
+
+async function init() {
+  await exec(`
 CREATE TABLE IF NOT EXISTS domains (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT UNIQUE NOT NULL,
@@ -120,24 +180,28 @@ CREATE TABLE IF NOT EXISTS device_pairings (
 );
 `);
 
-// --- Lightweight migrations for columns added after the first release ---
-// (CREATE TABLE IF NOT EXISTS won't add columns to an already-existing table,
-// so existing data.sqlite files from before this update need these patched in.)
-function columnExists(table, column) {
-  return db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === column);
-}
-function addColumnIfMissing(table, columnDef) {
-  const column = columnDef.trim().split(/\s+/)[0];
-  if (!columnExists(table, column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${columnDef}`);
+  // --- Lightweight migrations for columns added after the first release ---
+  // (CREATE TABLE IF NOT EXISTS won't add columns to an already-existing
+  // table, so a database from before this update needs these patched in.)
+  async function columnExists(table, column) {
+    const rs = await client.execute(`PRAGMA table_info(${table})`);
+    return rs.rows.some(c => c.name === column);
   }
+  async function addColumnIfMissing(table, columnDef) {
+    const column = columnDef.trim().split(/\s+/)[0];
+    if (!(await columnExists(table, column))) {
+      await client.execute(`ALTER TABLE ${table} ADD COLUMN ${columnDef}`);
+    }
+  }
+  await addColumnIfMissing('questions', "difficulty TEXT NOT NULL DEFAULT 'medium'");
+  await addColumnIfMissing('users', 'batch TEXT');
+  await addColumnIfMissing('users', 'email TEXT');
+  await addColumnIfMissing('progress', "assigned_set_history TEXT NOT NULL DEFAULT '[]'");
+  await addColumnIfMissing('attempts', 'recording_path TEXT');
+  await addColumnIfMissing('violations', "severity INTEGER NOT NULL DEFAULT 1");
+  await addColumnIfMissing('admins', "role TEXT NOT NULL DEFAULT 'super_admin'");
 }
-addColumnIfMissing('questions', "difficulty TEXT NOT NULL DEFAULT 'medium'");
-addColumnIfMissing('users', 'batch TEXT');
-addColumnIfMissing('users', 'email TEXT');
-addColumnIfMissing('progress', "assigned_set_history TEXT NOT NULL DEFAULT '[]'");
-addColumnIfMissing('attempts', 'recording_path TEXT');
-addColumnIfMissing('violations', 'severity INTEGER NOT NULL DEFAULT 1');
-addColumnIfMissing('admins', "role TEXT NOT NULL DEFAULT 'super_admin'");
 
-module.exports = db;
+const ready = init();
+
+module.exports = { prepare, exec, ready };

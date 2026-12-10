@@ -5,26 +5,26 @@ const { signStudent, signAdmin } = require('../auth');
 
 const router = express.Router();
 
-router.get('/domains', (req, res) => {
-  const domains = db.prepare('SELECT id, slug, name FROM domains ORDER BY order_index').all();
+router.get('/domains', async (req, res) => {
+  const domains = await db.prepare('SELECT id, slug, name FROM domains ORDER BY order_index').all();
   res.json(domains);
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const { rollNumber, password } = req.body || {};
   if (!rollNumber || !password) return res.status(400).json({ error: 'Roll number and password are required' });
-  const user = db.prepare('SELECT * FROM users WHERE roll_number=?').get(String(rollNumber).trim());
+  const user = await db.prepare('SELECT * FROM users WHERE roll_number=?').get(String(rollNumber).trim());
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     return res.status(401).json({ error: 'Invalid roll number or password' });
   }
-  const domain = db.prepare('SELECT * FROM domains WHERE id=?').get(user.domain_id);
+  const domain = await db.prepare('SELECT * FROM domains WHERE id=?').get(user.domain_id);
   const token = signStudent(user);
   res.json({ token, user: { id: user.id, name: user.name, rollNumber: user.roll_number, domain } });
 });
 
-router.post('/admin-login', (req, res) => {
+router.post('/admin-login', async (req, res) => {
   const { username, password } = req.body || {};
-  const admin = db.prepare('SELECT * FROM admins WHERE username=?').get(String(username || '').trim());
+  const admin = await db.prepare('SELECT * FROM admins WHERE username=?').get(String(username || '').trim());
   if (!admin || !bcrypt.compareSync(password || '', admin.password_hash)) {
     return res.status(401).json({ error: 'Invalid admin credentials' });
   }

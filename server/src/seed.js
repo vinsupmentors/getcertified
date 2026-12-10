@@ -3,51 +3,52 @@ const bcrypt = require('bcryptjs');
 
 const now = () => new Date().toISOString();
 
-function runSeed() {
+async function runSeed() {
 
-function upsertDomain(slug, name, order_index) {
-  db.prepare(`INSERT INTO domains (slug, name, order_index) VALUES (?,?,?)
+async function upsertDomain(slug, name, order_index) {
+  await db.prepare(`INSERT INTO domains (slug, name, order_index) VALUES (?,?,?)
     ON CONFLICT(slug) DO UPDATE SET name=excluded.name, order_index=excluded.order_index`)
     .run(slug, name, order_index);
   return db.prepare('SELECT * FROM domains WHERE slug=?').get(slug);
 }
 
-function upsertSubject(domainId, slug, name, order_index) {
-  db.prepare(`INSERT INTO subjects (domain_id, slug, name, order_index) VALUES (?,?,?,?)
+async function upsertSubject(domainId, slug, name, order_index) {
+  await db.prepare(`INSERT INTO subjects (domain_id, slug, name, order_index) VALUES (?,?,?,?)
     ON CONFLICT(domain_id, slug) DO UPDATE SET name=excluded.name, order_index=excluded.order_index`)
     .run(domainId, slug, name, order_index);
   return db.prepare('SELECT * FROM subjects WHERE domain_id=? AND slug=?').get(domainId, slug);
 }
 
-function upsertSet(subjectId, setNo, questions, uploadedBy) {
-  const existing = db.prepare('SELECT * FROM question_sets WHERE subject_id=? AND set_no=?').get(subjectId, setNo);
+async function upsertSet(subjectId, setNo, questions, uploadedBy) {
+  const existing = await db.prepare('SELECT * FROM question_sets WHERE subject_id=? AND set_no=?').get(subjectId, setNo);
   let setId;
   if (existing) {
     setId = existing.id;
-    db.prepare('DELETE FROM questions WHERE set_id=?').run(setId);
-    db.prepare(`UPDATE question_sets SET status='published', question_count=?, updated_at=?, uploaded_by=? WHERE id=?`)
+    await db.prepare('DELETE FROM questions WHERE set_id=?').run(setId);
+    await db.prepare(`UPDATE question_sets SET status='published', question_count=?, updated_at=?, uploaded_by=? WHERE id=?`)
       .run(questions.length, now(), uploadedBy, setId);
   } else {
-    const info = db.prepare(`INSERT INTO question_sets (subject_id, set_no, status, question_count, updated_at, uploaded_by)
+    const info = await db.prepare(`INSERT INTO question_sets (subject_id, set_no, status, question_count, updated_at, uploaded_by)
       VALUES (?,?,'published',?,?,?)`).run(subjectId, setNo, questions.length, now(), uploadedBy);
     setId = info.lastInsertRowid;
   }
   const insertQ = db.prepare(`INSERT INTO questions
     (set_id, idx, question, option_a, option_b, option_c, option_d, correct_option, explanation)
     VALUES (?,?,?,?,?,?,?,?,?)`);
-  questions.forEach((q, i) => {
-    insertQ.run(setId, i + 1, q.q, q.a, q.b, q.c, q.d, q.correct, q.exp || null);
-  });
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i];
+    await insertQ.run(setId, i + 1, q.q, q.a, q.b, q.c, q.d, q.correct, q.exp || null);
+  }
   // ensure empty sets 1..20 exist (status empty) so the admin grid is meaningful
   for (let n = 1; n <= 20; n++) {
-    const has = db.prepare('SELECT 1 FROM question_sets WHERE subject_id=? AND set_no=?').get(subjectId, n);
-    if (!has) db.prepare(`INSERT INTO question_sets (subject_id, set_no, status, question_count) VALUES (?,?,'empty',0)`).run(subjectId, n);
+    const has = await db.prepare('SELECT 1 FROM question_sets WHERE subject_id=? AND set_no=?').get(subjectId, n);
+    if (!has) await db.prepare(`INSERT INTO question_sets (subject_id, set_no, status, question_count) VALUES (?,?,'empty',0)`).run(subjectId, n);
   }
   return setId;
 }
 
 // ---- Domains (the 9 tracks) ----
-const domains = [
+const domainDefs = [
   ['python-fullstack', 'Python Full Stack'],
   ['mern-fullstack', 'MERN Full Stack'],
   ['data-analyst', 'Data Analyst'],
@@ -57,17 +58,22 @@ const domains = [
   ['cybersecurity', 'Cybersecurity'],
   ['digital-marketing', 'Digital Marketing'],
   ['ui-ux', 'UI/UX'],
-].map(([slug, name], i) => upsertDomain(slug, name, i));
+];
+const domains = [];
+for (let i = 0; i < domainDefs.length; i++) {
+  const [slug, name] = domainDefs[i];
+  domains.push(await upsertDomain(slug, name, i));
+}
 
 const mern = domains.find(d => d.slug === 'mern-fullstack');
 
 // ---- Subjects for MERN Full Stack (fully wired for v1) ----
 const subjects = [
-  upsertSubject(mern.id, 'html-css', 'HTML & CSS', 0),
-  upsertSubject(mern.id, 'javascript', 'JavaScript', 1),
-  upsertSubject(mern.id, 'react', 'React', 2),
-  upsertSubject(mern.id, 'node-express', 'Node & Express', 3),
-  upsertSubject(mern.id, 'mongodb', 'MongoDB', 4),
+  await upsertSubject(mern.id, 'html-css', 'HTML & CSS', 0),
+  await upsertSubject(mern.id, 'javascript', 'JavaScript', 1),
+  await upsertSubject(mern.id, 'react', 'React', 2),
+  await upsertSubject(mern.id, 'node-express', 'Node & Express', 3),
+  await upsertSubject(mern.id, 'mongodb', 'MongoDB', 4),
 ];
 
 const bank = {
@@ -183,43 +189,46 @@ const bank = {
   ],
 };
 
-subjects.forEach(subj => {
+for (const subj of subjects) {
   const sets = bank[subj.slug];
-  sets.forEach((questions, i) => upsertSet(subj.id, i + 1, questions, 'seed'));
-});
+  for (let i = 0; i < sets.length; i++) {
+    await upsertSet(subj.id, i + 1, sets[i], 'seed');
+  }
+}
 
 // ---- Progress rows for demo student (unlock first subject, lock the rest) ----
-function upsertUser(roll, name, domainId, plainPassword, batch, email) {
+async function upsertUser(roll, name, domainId, plainPassword, batch, email) {
   const hash = bcrypt.hashSync(plainPassword, 10);
-  const existing = db.prepare('SELECT * FROM users WHERE roll_number=?').get(roll);
+  const existing = await db.prepare('SELECT * FROM users WHERE roll_number=?').get(roll);
   if (existing) {
-    db.prepare('UPDATE users SET name=?, password_hash=?, domain_id=?, batch=?, email=? WHERE id=?')
+    await db.prepare('UPDATE users SET name=?, password_hash=?, domain_id=?, batch=?, email=? WHERE id=?')
       .run(name, hash, domainId, batch || null, email || null, existing.id);
     return existing;
   }
-  const info = db.prepare('INSERT INTO users (roll_number, name, password_hash, domain_id, batch, email, created_at) VALUES (?,?,?,?,?,?,?)')
+  const info = await db.prepare('INSERT INTO users (roll_number, name, password_hash, domain_id, batch, email, created_at) VALUES (?,?,?,?,?,?,?)')
     .run(roll, name, hash, domainId, batch || null, email || null, now());
   return db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
 }
 
-const demo = upsertUser('101', 'Arjun Kumar', mern.id, 'student123', 'Dec 2026 Batch', null);
-subjects.forEach((s, i) => {
-  const exists = db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(demo.id, s.id);
+const demo = await upsertUser('101', 'Arjun Kumar', mern.id, 'student123', 'Dec 2026 Batch', null);
+for (let i = 0; i < subjects.length; i++) {
+  const s = subjects[i];
+  const exists = await db.prepare('SELECT * FROM progress WHERE user_id=? AND subject_id=?').get(demo.id, s.id);
   if (!exists) {
-    db.prepare(`INSERT INTO progress (user_id, subject_id, status, practical_status) VALUES (?,?,?,?)`)
+    await db.prepare(`INSERT INTO progress (user_id, subject_id, status, practical_status) VALUES (?,?,?,?)`)
       .run(demo.id, s.id, i === 0 ? 'unlocked' : 'locked', 'locked');
   }
-});
+}
 
 // ---- Admin accounts ----
-function upsertAdmin(username, plainPassword, role) {
+async function upsertAdmin(username, plainPassword, role) {
   const hash = bcrypt.hashSync(plainPassword, 10);
-  db.prepare(`INSERT INTO admins (username, password_hash, role) VALUES (?,?,?)
+  await db.prepare(`INSERT INTO admins (username, password_hash, role) VALUES (?,?,?)
     ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash, role=excluded.role`)
     .run(username, hash, role);
 }
-upsertAdmin('admin', 'admin123', 'super_admin');
-upsertAdmin('editor', 'editor123', 'questions_editor');
+await upsertAdmin('admin', 'admin123', 'super_admin');
+await upsertAdmin('editor', 'editor123', 'questions_editor');
 
   console.log('Seed complete.');
   console.log('Student login       -> roll: 101 / password: student123');
@@ -231,5 +240,5 @@ module.exports = runSeed;
 
 // Still runnable directly: `node src/seed.js` / `npm run seed`
 if (require.main === module) {
-  runSeed();
+  runSeed().catch(err => { console.error(err); process.exit(1); });
 }
