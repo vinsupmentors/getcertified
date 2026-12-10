@@ -24,10 +24,28 @@ const AUDIO_LOUD_RMS_THRESHOLD = 0.09;
 const AUDIO_LOUD_STREAK_TO_FLAG = 4; // ~1.2s of continuous loud audio
 const AUDIO_VIOLATION_COOLDOWN_MS = 6000;
 
+// Black/frozen-feed detection: a camera stream can connect successfully (the
+// browser shows permission as granted, readyState reports data available)
+// while still never delivering a usable picture — the camera is already
+// held exclusively by another app/tab, a privacy shutter is closed, or the
+// room is pitch dark. Without this check that case fails completely
+// silently: readyState<2 would never even be true (the stream IS "ready",
+// it's just producing near-black frames), so face-detection quietly runs
+// against an all-black image, never finds a face, and depending on timing
+// may just sit there with no violation and no visible explanation. Sample
+// average frame brightness on every check; a sustained run of near-zero
+// brightness means the student can't actually be seen and is worth
+// surfacing distinctly from a plain "no face" case.
+const BLACK_FRAME_BRIGHTNESS_THRESHOLD = 10; // 0-255 scale, averaged
+const BLACK_FRAME_CHECKS_TO_FLAG = 3; // ~6 seconds of sustained black
+
 export default function FaceMonitor({ onViolation, active }) {
   const videoRef = useRef(null);
+  const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const missingCountRef = useRef(0);
+  const blackFrameCountRef = useRef(0);
+  const blackFrameFlaggedRef = useRef(false);
   const objectModelRef = useRef(null);
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
@@ -38,8 +56,9 @@ export default function FaceMonitor({ onViolation, active }) {
   const [phoneDetected, setPhoneDetected] = useState(false);
   const [voiceDetected, setVoiceDetected] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [cameraBlack, setCameraBlack] = useState(false);
 
-  const alert = faceCount !== 1 || phoneDetected || voiceDetected;
+  const alert = faceCount !== 1 || phoneDetected || voiceDetected || cameraBlack;
 
   useEffect(() => {
     let cancelled = false;
@@ -80,6 +99,43 @@ export default function FaceMonitor({ onViolation, active }) {
 
         intervalId = setInterval(async () => {
           if (!videoRef.current || videoRef.current.readyState < 2) return;
+
+          // Black/frozen-feed check: downsample the current frame onto a
+          // tiny offscreen canvas and read back average brightness. Cheap
+          // (canvas is only 16x12px) and catches a stream that's technically
+          // "ready" but isn't actually showing the student anything.
+          try {
+            const video = videoRef.current;
+            if (!canvasRef.current) canvasRef.current = document.createElement('canvas');
+            const canvas = canvasRef.current;
+            canvas.width = 16;
+            canvas.height = 12;
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(video, 0, 0, 16, 12);
+            const { data } = ctx.getImageData(0, 0, 16, 12);
+            let sum = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+            }
+            const avgBrightness = sum / (data.length / 4);
+            if (avgBrightness < BLACK_FRAME_BRIGHTNESS_THRESHOLD) {
+              blackFrameCountRef.current += 1;
+              if (blackFrameCountRef.current >= BLACK_FRAME_CHECKS_TO_FLAG && !blackFrameFlaggedRef.current) {
+                blackFrameFlaggedRef.current = true;
+                setCameraBlack(true);
+                onViolation('camera_black_feed', 'Camera feed appears black — it may be covered, in use by another app, or the room is too dark.');
+              }
+            } else {
+              blackFrameCountRef.current = 0;
+              if (blackFrameFlaggedRef.current) {
+                blackFrameFlaggedRef.current = false;
+                setCameraBlack(false);
+              }
+            }
+          } catch (e) {
+            console.warn('Brightness check error', e);
+          }
+
           try {
             const detections = await faceapi.detectAllFaces(
               videoRef.current,
@@ -214,6 +270,14 @@ export default function FaceMonitor({ onViolation, active }) {
           <span className="absolute top-2 left-2 bg-red-600 text-white text-[10.5px] font-bold px-1.5 py-0.5 rounded animate-pulse flex items-center gap-1">
             <IconMic className="w-3 h-3" /> VOICE DETECTED
           </span>
+        )}
+        {cameraBlack && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/70 px-4 text-center">
+            <p className="text-white text-[11px] font-semibold leading-snug">
+              Camera feed looks black. Make sure no other app/tab is using your webcam,
+              nothing is covering the lens, and the room has enough light.
+            </p>
+          </div>
         )}
       </div>
 

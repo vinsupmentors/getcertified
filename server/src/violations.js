@@ -11,6 +11,7 @@ const SEVERITY = {
   phone_detected: 4,
   camera_denied: 3,
   camera_interrupted: 3,
+  camera_black_feed: 3,
   secondary_device_disconnected: 2,
 };
 const DEFAULT_SEVERITY = 1;
