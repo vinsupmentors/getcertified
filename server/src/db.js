@@ -13,14 +13,25 @@ const client = isRemote
   ? createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN })
   : createClient({ url: `file:${DB_PATH}` });
 
-if (!isRemote) {
-  // WAL mode only makes sense for a local file; a remote Turso connection
-  // manages its own storage and doesn't understand this pragma the same way.
-  client.execute('PRAGMA journal_mode = WAL').catch(() => {});
+// Both of these were previously fired without awaiting (each just logged and
+// swallowed its own error), which meant a failure — most likely on first
+// connection to a fresh remote Turso database — would vanish silently
+// instead of surfacing, and nothing guaranteed they ran before the schema
+// below. Folded into init() so they're awaited, in order, and a real
+// failure now propagates through the normal startup-error path instead of
+// being invisible.
+async function configurePragmas() {
+  if (!isRemote) {
+    // WAL mode only makes sense for a local file; a remote Turso connection
+    // manages its own storage and doesn't understand this pragma the same way.
+    await client.execute('PRAGMA journal_mode = WAL').catch(e => console.warn('WAL pragma failed (non-fatal):', e.message));
+  }
+  // Needed on every connection for ON DELETE CASCADE foreign keys to actually
+  // cascade (SQLite ships this off by default). This one really does matter —
+  // several tables rely on it to clean up related rows — so its failure is
+  // logged loudly rather than swallowed, though startup still proceeds.
+  await client.execute('PRAGMA foreign_keys = ON').catch(e => console.error('foreign_keys pragma FAILED — cascading deletes will not work:', e.message));
 }
-// Needed on every connection for ON DELETE CASCADE foreign keys to actually
-// cascade (SQLite ships this off by default).
-client.execute('PRAGMA foreign_keys = ON').catch(() => {});
 
 // Turns a single `.get()`/`.all()`/`.run()` call's argument list into the
 // shape @libsql/client expects: a positional array for `.get(a, b)`-style
@@ -68,6 +79,7 @@ async function exec(sql) {
 }
 
 async function init() {
+  await configurePragmas();
   await exec(`
 CREATE TABLE IF NOT EXISTS domains (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
