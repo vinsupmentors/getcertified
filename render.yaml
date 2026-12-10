@@ -2,15 +2,16 @@ services:
   - type: web
     name: getcertified-api
     runtime: node
-    plan: starter
+    plan: free
     rootDir: server
     buildCommand: npm install
     startCommand: npm start
     autoDeploy: true
-    disk:
-      name: getcertified-data
-      mountPath: /opt/render/project/src/server/data
-      sizeGB: 1
+    # NOTE: free plan has no persistent disk. DATA_DIR is left unset, so the
+    # database and uploads live inside the app folder as normal — but they
+    # are wiped on every redeploy and may be wiped when the free instance
+    # spins back up after going idle. Fine for a free demo; add a paid disk
+    # (see DATA_DIR below) later if real student data needs to survive.
     envVars:
       - key: PORT
         value: 4000
@@ -18,8 +19,6 @@ services:
         generateValue: true
       - key: CLIENT_URL
         sync: false
-      - key: DATA_DIR
-        value: /opt/render/project/src/server/data
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
