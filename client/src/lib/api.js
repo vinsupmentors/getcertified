@@ -28,9 +28,39 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Render's free tier spins the API down after inactivity; the instance that
+// wakes it back up can take 50+ seconds, and the very first request to hit a
+// cold instance commonly fails outright (connection refused/reset, or a 502/
+// 503/504 from the platform's own proxy while the process is still booting)
+// rather than just being slow. None of the admin/student pages' data-loading
+// calls have a .catch — a single dropped GET during that window leaves a
+// page's state at its initial empty value with no error shown, which looks
+// exactly like "the data is gone" when it's really just a missed request.
+// Retry idempotent GETs a couple of times with a short backoff before giving
+// up, so a cold-start blip resolves itself instead of surfacing as empty.
+const RETRY_DELAYS_MS = [1000, 3000];
+
+function isRetryableError(err) {
+  // No response at all = the request never reached the server (DNS/connection
+  // failure, timeout) — exactly what a cold, still-booting instance looks like.
+  if (!err.response) return true;
+  return [502, 503, 504].includes(err.response.status);
+}
+
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
+  async (err) => {
+    const config = err.config;
+    if (config && config.method === 'get' && isRetryableError(err)) {
+      config.__retryCount = config.__retryCount || 0;
+      if (config.__retryCount < RETRY_DELAYS_MS.length) {
+        const delay = RETRY_DELAYS_MS[config.__retryCount];
+        config.__retryCount += 1;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return api(config);
+      }
+    }
+
     const url = err.config?.url || '';
     // Login requests themselves can legitimately 401 on wrong credentials —
     // that should show an error on the login form, not bounce the user away
